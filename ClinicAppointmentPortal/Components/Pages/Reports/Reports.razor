@@ -1,0 +1,364 @@
+@page "/reports"
+@inject IAppointmentService AppointmentService
+@inject IPatientService PatientService
+
+<PageTitle>Reports | Clinic Appointment Portal</PageTitle>
+
+<h1>Reports</h1>
+<p class="text-muted">
+    All queries on this page are LINQ against EF Core and run with AsNoTracking because they are
+    read-only reports (Q4).
+</p>
+
+@if (_alert is not null)
+{
+    <AlertMessage Kind="_alert.Kind" Message="_alert.Message" OnDismiss="@(() => _alert = null)" />
+}
+
+<h4 class="mt-4">Status counts (Q4-c: GroupBy)</h4>
+<div class="d-flex flex-wrap gap-3 mb-2">
+    @foreach (var status in (AppointmentStatus[])Enum.GetValues(typeof(AppointmentStatus)))
+    {
+        var count = _statusCounts.TryGetValue(status, out var c) ? c : 0;
+        <div class="stat-card">
+            <div class="stat-number">@count</div>
+            <div class="stat-label">@status</div>
+        </div>
+    }
+</div>
+<div class="technique-note mb-4">
+    Query: Appointments.AsNoTracking().GroupBy(a => a.Status).Select(g => new { g.Key, Count = g.Count() })
+</div>
+
+<h4>Doctor-wise appointments (GroupBy)</h4>
+@if (_doctorSummary.Count == 0)
+{
+    <div class="alert alert-info">No appointment data available yet.</div>
+}
+else
+{
+    <div class="table-responsive mb-2">
+        <table class="table table-striped table-hover align-middle">
+            <thead class="table-dark">
+                <tr>
+                    <th>Doctor</th>
+                    <th>Specialization</th>
+                    <th>Total</th>
+                    <th>Scheduled</th>
+                    <th>Completed</th>
+                    <th>Cancelled</th>
+                    <th>Estimated revenue</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var row in _doctorSummary)
+                {
+                    <tr>
+                        <td>@row.DoctorName</td>
+                        <td>@row.Specialization</td>
+                        <td>@row.Total</td>
+                        <td>@row.Scheduled</td>
+                        <td>@row.Completed</td>
+                        <td>@row.Cancelled</td>
+                        <td>Rs. @row.EstimatedRevenue.ToString("N2")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+<div class="technique-note mb-4">
+    Query: GroupBy(a =&gt; a.DoctorId) with Count() per status in SQL, joined with the doctor rows;
+    estimated revenue = ConsultationFee x (Total - Cancelled).
+</div>
+
+<h4>Date-wise appointments (Q4-b: date range ordered by date)</h4>
+<div class="row g-2 align-items-end mb-2">
+    <div class="col-md-3">
+        <label class="form-label">From</label>
+        <InputDate @bind-Value="_fromDate" Type="InputDateType.Date" class="form-control" />
+    </div>
+    <div class="col-md-3">
+        <label class="form-label">To (inclusive)</label>
+        <InputDate @bind-Value="_toDate" Type="InputDateType.Date" class="form-control" />
+    </div>
+    <div class="col-md-auto">
+        <button class="btn btn-primary" @onclick="LoadDateRangeAsync">Apply range</button>
+    </div>
+</div>
+@if (_dateRange.Count == 0)
+{
+    <div class="alert alert-info">No appointments in the selected date range.</div>
+}
+else
+{
+    <div class="table-responsive mb-2">
+        <table class="table table-striped table-hover align-middle">
+            <thead class="table-dark">
+                <tr>
+                    <th>Date and time</th>
+                    <th>Patient</th>
+                    <th>Doctor</th>
+                    <th>Reason</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var appointment in _dateRange)
+                {
+                    <tr>
+                        <td>@appointment.AppointmentDate.ToString("dd MMM yyyy, h:mm tt")</td>
+                        <td>@appointment.Patient.FullName</td>
+                        <td>@appointment.Doctor.FullName</td>
+                        <td>@appointment.Reason</td>
+                        <td><span class="badge @GetStatusBadgeClass(appointment.Status)">@appointment.Status</span></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+<div class="technique-note mb-4">
+    Query: Where(a => a.AppointmentDate >= from && a.AppointmentDate &lt; to + 1 day).OrderBy(a => a.AppointmentDate)
+    with Include(Patient).Include(Doctor) eager loading and AsNoTracking.
+</div>
+
+<h4>Patient appointment details (Q4-d: Select projection)</h4>
+@if (_patientDetails.Count == 0)
+{
+    <div class="alert alert-info">No appointment data available yet.</div>
+}
+else
+{
+    <div class="table-responsive mb-2">
+        <table class="table table-striped table-hover align-middle">
+            <thead class="table-dark">
+                <tr>
+                    <th>Patient</th>
+                    <th>Phone</th>
+                    <th>Doctor</th>
+                    <th>Date</th>
+                    <th>Reason</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var row in _patientDetails)
+                {
+                    <tr>
+                        <td>@row.PatientName</td>
+                        <td>@row.Phone</td>
+                        <td>@row.DoctorName</td>
+                        <td>@row.Date.ToString("dd MMM yyyy, h:mm tt")</td>
+                        <td>@row.Reason</td>
+                        <td><span class="badge @GetStatusBadgeClass(row.Status)">@row.Status</span></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+<div class="technique-note mb-4">
+    Query: Select(a => new PatientAppointmentRow { PatientName = a.Patient.FullName, ... }) - a projection
+    that loads only the needed columns, ordered by patient name and date.
+</div>
+
+<div class="card p-3 mt-4 mb-4">
+    <h4>Explicit loading demonstration (Q4)</h4>
+    <p class="text-muted">
+        Eager loading uses Include() up front. EXPLICIT loading fetches the related collection later,
+        on demand, through the change tracker:
+        <code>DbContext.Entry(patient).Collection(p =&gt; p.Appointments).LoadAsync()</code>.
+        Pick a patient and click the button to load their appointments explicitly.
+    </p>
+    <div class="row g-2 align-items-end">
+        <div class="col-md-5">
+            <label class="form-label">Patient</label>
+            <select class="form-select" value="@_demoPatientId" @onchange="OnDemoPatientChanged">
+                <option value="0">-- select patient --</option>
+                @foreach (var patient in _patients)
+                {
+                    <option value="@patient.PatientId">@patient.FullName</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-auto">
+            <button class="btn btn-primary" @onclick="LoadExplicitlyAsync" disabled="@(_demoPatientId == 0)">
+                Load appointments (explicit loading)
+            </button>
+        </div>
+    </div>
+
+    @if (_demoLoaded)
+    {
+        if (_demoAppointments.Count == 0)
+        {
+            <div class="alert alert-info mt-3">This patient has no appointments.</div>
+        }
+        else
+        {
+            <div class="table-responsive mt-3">
+                <table class="table table-striped align-middle">
+                    <thead class="table-dark">
+                        <tr>
+                            <th>Date</th>
+                            <th>Doctor</th>
+                            <th>Reason</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var appointment in _demoAppointments)
+                        {
+                            <tr>
+                                <td>@appointment.AppointmentDate.ToString("dd MMM yyyy, h:mm tt")</td>
+                                <td>@appointment.Doctor.FullName</td>
+                                <td>@appointment.Reason</td>
+                                <td><span class="badge @GetStatusBadgeClass(appointment.Status)">@appointment.Status</span></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        <div class="technique-note">
+            Loaded via: Entry(patient).Collection(p =&gt; p.Appointments).Query().Include(a =&gt; a.Doctor).LoadAsync()
+        </div>
+    }
+</div>
+
+<div class="card p-3 mb-4">
+    <h4>Tracking and loading cheat sheet (Q4 evidence)</h4>
+    <div class="table-responsive">
+        <table class="table table-striped align-middle">
+            <thead class="table-dark">
+                <tr>
+                    <th>Feature</th>
+                    <th>Technique</th>
+                    <th>Where</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>Patient list and live search</td>
+                    <td>LINQ Where + Contains, OrderBy, AsNoTracking (read-only)</td>
+                    <td>PatientRepository.SearchAsync</td>
+                </tr>
+                <tr>
+                    <td>Patient / appointment edit</td>
+                    <td>Tracked entity (no AsNoTracking) so SaveChanges can persist changes</td>
+                    <td>PatientRepository.GetByIdAsync, AppointmentRepository.GetByIdWithDetailsAsync</td>
+                </tr>
+                <tr>
+                    <td>Appointment list with names</td>
+                    <td>Eager loading: Include(Patient).Include(Doctor).Include(Payment), AsNoTracking</td>
+                    <td>AppointmentRepository.GetFilteredAsync</td>
+                </tr>
+                <tr>
+                    <td>Status counts / doctor-wise report</td>
+                    <td>GroupBy + Count + Sum, AsNoTracking</td>
+                    <td>AppointmentRepository.GetStatusCountsAsync / GetDoctorWiseSummaryAsync</td>
+                </tr>
+                <tr>
+                    <td>Patient appointment details</td>
+                    <td>Select projection (only needed columns)</td>
+                    <td>AppointmentRepository.GetPatientAppointmentDetailsAsync</td>
+                </tr>
+                <tr>
+                    <td>Explicit loading demo</td>
+                    <td>Entry(...).Collection(...).LoadAsync()</td>
+                    <td>AppointmentRepository.LoadAppointmentsExplicitlyAsync</td>
+                </tr>
+                <tr>
+                    <td>Booking workflow</td>
+                    <td>Tracked entities + ONE transaction (commit / rollback)</td>
+                    <td>BookingService.BookAppointmentWithPaymentAsync</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    private Dictionary<AppointmentStatus, int> _statusCounts = new();
+    private List<DoctorAppointmentSummary> _doctorSummary = new();
+    private List<Appointment> _dateRange = new();
+    private List<PatientAppointmentRow> _patientDetails = new();
+    private List<Patient> _patients = new();
+    private List<Appointment> _demoAppointments = new();
+
+    private DateTime _fromDate = DateTime.Today.AddDays(-7);
+    private DateTime _toDate = DateTime.Today.AddDays(14);
+    private int _demoPatientId;
+    private bool _demoLoaded;
+    private AlertModel? _alert;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _statusCounts = await AppointmentService.GetStatusCountsAsync();
+            _doctorSummary = await AppointmentService.GetDoctorWiseSummaryAsync();
+            _patientDetails = await AppointmentService.GetPatientAppointmentDetailsAsync();
+            _patients = await PatientService.GetAllAsync();
+            await LoadDateRangeAsync();
+        }
+        catch (Exception ex)
+        {
+            _alert = AlertModel.Error("Could not load reports. " + ex.Message);
+        }
+    }
+
+    private async Task LoadDateRangeAsync()
+    {
+        try
+        {
+            _dateRange = await AppointmentService.GetByDateRangeAsync(_fromDate, _toDate);
+        }
+        catch (Exception ex)
+        {
+            _alert = AlertModel.Error("Could not load the date-range report. " + ex.Message);
+        }
+    }
+
+    private void OnDemoPatientChanged(ChangeEventArgs e)
+    {
+        _demoPatientId = int.TryParse(e.Value?.ToString(), out var parsed) ? parsed : 0;
+        _demoLoaded = false;
+        _demoAppointments = new List<Appointment>();
+    }
+
+    private async Task LoadExplicitlyAsync()
+    {
+        if (_demoPatientId == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            // Tracked patient, then explicit loading of its appointments collection.
+            var patient = await AppointmentService.GetPatientForLoadingDemoAsync(_demoPatientId);
+
+            if (patient is null)
+            {
+                _alert = AlertModel.Error("The selected patient was not found.");
+                return;
+            }
+
+            _demoAppointments = await AppointmentService.ExplicitLoadAppointmentsAsync(patient);
+            _demoLoaded = true;
+        }
+        catch (Exception ex)
+        {
+            _alert = AlertModel.Error("Explicit loading failed. " + ex.Message);
+        }
+    }
+
+    private static string GetStatusBadgeClass(AppointmentStatus status) => status switch
+    {
+        AppointmentStatus.Scheduled => "text-bg-primary",
+        AppointmentStatus.Completed => "text-bg-success",
+        _ => "text-bg-danger"
+    };
+}

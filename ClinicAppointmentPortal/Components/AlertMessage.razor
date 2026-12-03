@@ -1,0 +1,27 @@
+@* Reusable alert banner for meaningful success / error messages (Q3). *@
+@if (!string.IsNullOrWhiteSpace(Message))
+{
+    <div class="@($"alert {CssClass} alert-dismissible fade show")" role="alert">
+        @Message
+        <button type="button" class="btn-close" @onclick="Dismiss" aria-label="Close"></button>
+    </div>
+}
+
+@code {
+    [Parameter] public string Kind { get; set; } = "info";
+    [Parameter] public string Message { get; set; } = string.Empty;
+    [Parameter] public EventCallback OnDismiss { get; set; }
+
+    private string CssClass => Kind switch
+    {
+        "success" => "alert-success",
+        "error" => "alert-danger",
+        "warning" => "alert-warning",
+        _ => "alert-info"
+    };
+
+    private async Task Dismiss()
+    {
+        await OnDismiss.InvokeAsync();
+    }
+}

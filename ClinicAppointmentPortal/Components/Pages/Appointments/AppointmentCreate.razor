@@ -1,0 +1,160 @@
+@page "/appointments/create"
+@inject IBookingService BookingService
+@inject IPatientService PatientService
+@inject IDoctorService DoctorService
+
+<PageTitle>Book appointment | Clinic Appointment Portal</PageTitle>
+
+<h1>Book appointment</h1>
+<p class="text-muted">
+    Create operation using the Q5 transaction: the appointment AND its payment record are saved in
+    ONE transaction - both commit together or both roll back together.
+</p>
+
+@if (_alert is not null)
+{
+    <AlertMessage Kind="_alert.Kind" Message="_alert.Message" OnDismiss="@(() => _alert = null)" />
+}
+
+@if (_result is not null && _result.Success)
+{
+    <div class="card border-success mb-3 p-3">
+        <h5 class="text-success">Booking committed successfully</h5>
+        <p>@_result.Message</p>
+        <div class="row mb-2">
+            <div class="col-md-4"><strong>Appointment #:</strong> @_result.AppointmentId</div>
+            <div class="col-md-4"><strong>Payment #:</strong> @_result.PaymentId</div>
+            <div class="col-md-4"><strong>Amount paid:</strong> Rs. @_result.Amount.ToString("N2")</div>
+        </div>
+        <div class="d-flex gap-2">
+            <NavLink class="btn btn-primary" href="/appointments">View appointments</NavLink>
+            <button class="btn btn-outline-secondary" @onclick="BookAnother">Book another</button>
+        </div>
+    </div>
+}
+
+<EditForm Model="_model" OnValidSubmit="BookAsync" OnInvalidSubmit="OnInvalidSubmit" class="card p-3">
+    <DataAnnotationsValidator />
+    <div class="row g-3">
+        <div class="col-md-6">
+            <label class="form-label">Patient *</label>
+            <InputSelect @bind-Value="_model.PatientId" class="form-select">
+                <option value="0">-- select patient --</option>
+                @foreach (var patient in _patients)
+                {
+                    <option value="@patient.PatientId">@patient.FullName (@patient.Phone)</option>
+                }
+            </InputSelect>
+            <ValidationMessage For="() => _model.PatientId" />
+        </div>
+        <div class="col-md-6">
+            <label class="form-label">Doctor *</label>
+            <InputSelect @bind-Value="_model.DoctorId" class="form-select">
+                <option value="0">-- select doctor --</option>
+                @foreach (var doctor in _doctors)
+                {
+                    <option value="@doctor.DoctorId">@doctor.FullName - @doctor.Specialization (Rs. @doctor.ConsultationFee.ToString("N2"))</option>
+                }
+            </InputSelect>
+            <ValidationMessage For="() => _model.DoctorId" />
+        </div>
+        <div class="col-md-6">
+            <label class="form-label">Appointment date and time *</label>
+            <InputDate @bind-Value="_model.AppointmentDate" Type="InputDateType.DateTimeLocal" class="form-control" />
+            <ValidationMessage For="() => _model.AppointmentDate" />
+        </div>
+        <div class="col-md-6">
+            <label class="form-label">Reason for visit *</label>
+            <InputTextArea @bind-Value="_model.Reason" rows="2" class="form-control"
+                           placeholder="e.g. Fever and body aches"></InputTextArea>
+            <ValidationMessage For="() => _model.Reason" />
+        </div>
+        <div class="col-md-6">
+            <label class="form-label">Payment method</label>
+            <div>
+                <InputRadioGroup @bind-Value="_model.Method" class="d-flex gap-3">
+                    <label class="form-check mb-0">
+                        <InputRadio Value="@PaymentMethod.Cash" class="form-check-input" />
+                        <span class="ms-1">Cash</span>
+                    </label>
+                    <label class="form-check mb-0">
+                        <InputRadio Value="@PaymentMethod.Card" class="form-check-input" />
+                        <span class="ms-1">Card</span>
+                    </label>
+                    <label class="form-check mb-0">
+                        <InputRadio Value="@PaymentMethod.Online" class="form-check-input" />
+                        <span class="ms-1">Online</span>
+                    </label>
+                </InputRadioGroup>
+            </div>
+        </div>
+        <div class="col-md-6 d-flex align-items-end">
+            <div class="form-check">
+                <InputCheckbox @bind-Value="_model.SimulatePaymentFailure" class="form-check-input" id="simFail" />
+                <label class="form-check-label" for="simFail">
+                    Simulate payment failure (demonstrates rollback)
+                </label>
+                <div class="technique-note">
+                    Tick this box to fail the payment step AFTER the appointment is saved. The whole
+                    transaction is rolled back, so no appointment row remains (Q5).
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="d-flex gap-2 mt-3">
+        <button type="submit" class="btn btn-primary" disabled="@_booking">
+            @(_booking ? "Booking..." : "Book appointment")
+        </button>
+        <NavLink class="btn btn-outline-secondary" href="/appointments">Back to list</NavLink>
+    </div>
+</EditForm>
+
+@code {
+    private BookingFormModel _model = new();
+    private BookingResult? _result;
+    private AlertModel? _alert;
+    private bool _booking;
+    private List<Patient> _patients = new();
+    private List<Doctor> _doctors = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _patients = await PatientService.GetAllAsync();
+            _doctors = await DoctorService.GetAllAsync();
+        }
+        catch (Exception ex)
+        {
+            _alert = AlertModel.Error("The database is not reachable. " + ex.Message);
+        }
+    }
+
+    private async Task BookAsync()
+    {
+        _booking = true;
+        _alert = null;
+        _result = null;
+
+        // Q5: one transaction - appointment + payment commit or roll back together.
+        _result = await BookingService.BookAppointmentWithPaymentAsync(_model);
+
+        if (!_result.Success)
+        {
+            _alert = AlertModel.Error(_result.Message);
+        }
+
+        _booking = false;
+    }
+
+    private void OnInvalidSubmit()
+    {
+        _alert = AlertModel.Error("Please correct the highlighted fields and try again.");
+    }
+
+    private void BookAnother()
+    {
+        _result = null;
+        _model = new BookingFormModel();
+    }
+}

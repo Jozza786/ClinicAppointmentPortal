@@ -1,0 +1,124 @@
+@page "/patients/edit/{Id:int}"
+@inject IPatientService PatientService
+@inject UiMessageService UiMessages
+@inject NavigationManager Navigation
+
+<PageTitle>Edit patient | Clinic Appointment Portal</PageTitle>
+
+<h1>Edit patient</h1>
+
+@if (_loading)
+{
+    <p><em>Loading patient...</em></p>
+}
+else if (_notFound)
+{
+    // Q3: meaningful handling of records that do not exist.
+    <div class="alert alert-warning">
+        <strong>Patient #@Id was not found.</strong>
+        It may have been deleted by another user.
+        <div class="mt-2">
+            <NavLink class="btn btn-outline-secondary" href="/patients">Back to patient list</NavLink>
+        </div>
+    </div>
+}
+else
+{
+    <p class="text-muted">
+        Update operation (Q3): the patient is loaded as a TRACKED entity (Q4) and the changes are
+        persisted with EF Core SaveChanges.
+    </p>
+
+    @if (_alert is not null)
+    {
+        <AlertMessage Kind="_alert.Kind" Message="_alert.Message" OnDismiss="@(() => _alert = null)" />
+    }
+
+    <EditForm Model="_model" OnValidSubmit="SaveAsync" OnInvalidSubmit="OnInvalidSubmit" class="card p-3">
+        <DataAnnotationsValidator />
+        <div class="row g-3">
+            <div class="col-md-6">
+                <label class="form-label">Full name *</label>
+                <InputText @bind-Value="_model.FullName" class="form-control" />
+                <ValidationMessage For="() => _model.FullName" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Phone *</label>
+                <InputText @bind-Value="_model.Phone" class="form-control" />
+                <ValidationMessage For="() => _model.Phone" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Email (optional)</label>
+                <InputText @bind-Value="_model.Email" class="form-control" />
+                <ValidationMessage For="() => _model.Email" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Date of birth</label>
+                <InputDate @bind-Value="_model.DateOfBirth" Type="InputDateType.Date" class="form-control" />
+                <ValidationMessage For="() => _model.DateOfBirth" />
+            </div>
+        </div>
+        <div class="d-flex gap-2 mt-3">
+            <button type="submit" class="btn btn-primary" disabled="@_saving">
+                @(_saving ? "Saving..." : "Save changes")
+            </button>
+            <NavLink class="btn btn-outline-secondary" href="/patients">Back to list</NavLink>
+        </div>
+    </EditForm>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private PatientFormModel _model = new();
+    private AlertModel? _alert;
+    private bool _loading = true;
+    private bool _notFound;
+    private bool _saving;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var patient = await PatientService.GetByIdAsync(Id);
+
+        if (patient is null)
+        {
+            _notFound = true;
+        }
+        else
+        {
+            _model = new PatientFormModel
+            {
+                FullName = patient.FullName,
+                Phone = patient.Phone,
+                Email = patient.Email,
+                DateOfBirth = patient.DateOfBirth
+            };
+        }
+
+        _loading = false;
+    }
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        _alert = null;
+
+        var result = await PatientService.UpdateAsync(Id, _model);
+
+        if (result.Success)
+        {
+            UiMessages.SetSuccess(result.Message);
+            Navigation.NavigateTo("/patients");
+        }
+        else
+        {
+            _alert = AlertModel.Error(result.Message);
+            _saving = false;
+        }
+    }
+
+    private void OnInvalidSubmit()
+    {
+        _alert = AlertModel.Error("Please correct the highlighted fields and try again.");
+    }
+}

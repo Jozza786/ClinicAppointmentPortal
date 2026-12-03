@@ -1,0 +1,136 @@
+@page "/architecture"
+
+<PageTitle>Architecture | Clinic Appointment Portal</PageTitle>
+
+<h1>Architecture</h1>
+<p class="text-muted">
+    How the solution is organized: repository and service layers registered with Dependency
+    Injection, the call flow from Razor page to SQL Server, and the transactional booking workflow (Q5).
+</p>
+
+<h4 class="mt-4">Call flow (Razor page -> service -> repository -> DbContext)</h4>
+<div class="flow-row mb-2">
+    <div class="flow-box">Razor component<small>e.g. PatientCreate.razor</small></div>
+    <div class="flow-arrow">&#8594;</div>
+    <div class="flow-box">Service<small>IPatientService / PatientService</small></div>
+    <div class="flow-arrow">&#8594;</div>
+    <div class="flow-box">Repository<small>IPatientRepository / PatientRepository</small></div>
+    <div class="flow-arrow">&#8594;</div>
+    <div class="flow-box">DbContext<small>ClinicDbContext (EF Core)</small></div>
+    <div class="flow-arrow">&#8594;</div>
+    <div class="flow-box">SQL Server<small>ClinicAppointmentDb</small></div>
+</div>
+<p class="text-muted">Razor components never call the DbContext directly - all database access is behind repository interfaces.</p>
+
+<h4 class="mt-4">Dependency Injection registration (Program.cs)</h4>
+<pre class="code-block"><code>builder.Services.AddDbContextFactory&lt;ClinicDbContext&gt;(options =&gt;
+    options.UseSqlServer(builder.Configuration.GetConnectionString("ClinicDb")));
+
+// Repositories (data access)
+builder.Services.AddScoped&lt;IPatientRepository, PatientRepository&gt;();
+builder.Services.AddScoped&lt;IDoctorRepository, DoctorRepository&gt;();
+builder.Services.AddScoped&lt;IAppointmentRepository, AppointmentRepository&gt;();
+builder.Services.AddScoped&lt;IPaymentRepository, PaymentRepository&gt;();
+
+// Services (business logic)
+builder.Services.AddScoped&lt;IPatientService, PatientService&gt;();
+builder.Services.AddScoped&lt;IDoctorService, DoctorService&gt;();
+builder.Services.AddScoped&lt;IAppointmentService, AppointmentService&gt;();
+builder.Services.AddScoped&lt;IBookingService, BookingService&gt;();</code></pre>
+
+<h4 class="mt-4">Transactional booking workflow (Q5)</h4>
+<p class="text-muted">
+    BookingService.BookAppointmentWithPaymentAsync saves the Appointment (step 1) and the Payment
+    (step 2) inside ONE EF Core transaction. Both rows commit together - or, if any step fails
+    (including the simulated payment failure), both are rolled back and nothing is saved.
+</p>
+<pre class="code-block"><code>await using var transaction = await _context.Database.BeginTransactionAsync();
+try
+{
+    await _appointments.AddAsync(appointment);   // step 1: appointment
+
+    if (request.SimulatePaymentFailure)
+        throw new InvalidOperationException("Simulated payment failure...");
+
+    await _payments.AddAsync(payment);           // step 2: payment
+
+    await transaction.CommitAsync();             // both rows saved together
+}
+catch (Exception ex)
+{
+    await transaction.RollbackAsync();           // neither row is saved
+    return BookingResult.Fail("Transaction rolled back - nothing was saved. " + ex.Message);
+}</code></pre>
+
+<h4 class="mt-4">Project structure</h4>
+<pre class="code-block"><code>ClinicAppointmentPortal/
+  Program.cs                     // DI registrations, migration + seeding on start-up
+  Data/
+    Entities/                    // Patient, Doctor, Appointment, Payment, enums
+    ClinicDbContext.cs           // DbSets + FK/enum configuration (Q1)
+    DbSeeder.cs                  // MigrateAsync + demo data
+    Migrations/                  // EF Core Code First migrations
+  Repositories/
+    Interfaces/                  // IPatientRepository, IDoctorRepository, ...
+    PatientRepository.cs         // all patient database access
+    DoctorRepository.cs
+    AppointmentRepository.cs     // CRUD + LINQ report queries
+    PaymentRepository.cs
+  Services/
+    Interfaces/                  // IPatientService, IBookingService, ...
+    PatientService.cs            // validation, mapping, success/error results
+    DoctorService.cs
+    AppointmentService.cs
+    BookingService.cs            // transactional booking workflow (Q5)
+    UiMessageService.cs
+  Components/
+    Layout/                      // MainLayout, NavMenu
+    Pages/
+      Patients/                  // list + search, create, edit
+      Doctors/                   // doctor information + specializations
+      Appointments/              // booking (transaction), edit, delete
+      Reports.razor              // LINQ reports + loading demos
+      Architecture.razor         // this page
+  wwwroot/                       // CSS + Bootstrap</code></pre>
+
+<h4 class="mt-4">Tracking, loading and LINQ summary</h4>
+<div class="table-responsive">
+    <table class="table table-striped align-middle">
+        <thead class="table-dark">
+            <tr>
+                <th>Requirement</th>
+                <th>How it is satisfied</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>Repository + service layers with DI</td>
+                <td>Four repository interfaces/implementations and four service interfaces/implementations, all registered in Program.cs and injected through constructor parameters.</td>
+            </tr>
+            <tr>
+                <td>AsNoTracking for read-only queries</td>
+                <td>Every list, search and report query uses AsNoTracking (PatientRepository, AppointmentRepository).</td>
+            </tr>
+            <tr>
+                <td>Tracked entity for updates</td>
+                <td>Edit pages load tracked entities via GetByIdAsync / GetByIdWithDetailsAsync and persist changes with SaveChanges.</td>
+            </tr>
+            <tr>
+                <td>Eager loading</td>
+                <td>Include(Patient).Include(Doctor).Include(Payment) in GetFilteredAsync and GetByDateRangeAsync - one SQL query with JOINs.</td>
+            </tr>
+            <tr>
+                <td>Explicit loading</td>
+                <td>Entry(patient).Collection(p =&gt; p.Appointments).Query().Include(a =&gt; a.Doctor).LoadAsync() in LoadAppointmentsExplicitlyAsync, demonstrated on the Reports page.</td>
+            </tr>
+            <tr>
+                <td>Four LINQ features</td>
+                <td>(a) filter by selected doctor, (b) date range ordered by date, (c) GroupBy status counts, (d) Select projection of patient names with appointment details.</td>
+            </tr>
+            <tr>
+                <td>Transaction with commit/rollback</td>
+                <td>BookingService wraps appointment creation and payment recording in BeginTransactionAsync / CommitAsync / RollbackAsync; the booking page includes a "simulate failure" switch to demonstrate the rollback live.</td>
+            </tr>
+        </tbody>
+    </table>
+</div>

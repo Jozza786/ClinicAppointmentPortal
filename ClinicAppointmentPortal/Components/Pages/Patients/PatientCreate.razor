@@ -1,0 +1,80 @@
+@page "/patients/create"
+@inject IPatientService PatientService
+@inject UiMessageService UiMessages
+@inject NavigationManager Navigation
+
+<PageTitle>Register patient | Clinic Appointment Portal</PageTitle>
+
+<h1>Register patient</h1>
+<p class="text-muted">
+    Create operation (Q2). Validation uses DataAnnotations plus a custom rule (date of birth in the
+    future is rejected); the phone number is checked for duplicates before saving.
+</p>
+
+@if (_alert is not null)
+{
+    <AlertMessage Kind="_alert.Kind" Message="_alert.Message" OnDismiss="@(() => _alert = null)" />
+}
+
+<EditForm Model="_model" OnValidSubmit="SaveAsync" OnInvalidSubmit="OnInvalidSubmit" class="card p-3">
+    <DataAnnotationsValidator />
+    <div class="row g-3">
+        <div class="col-md-6">
+            <label class="form-label">Full name *</label>
+            <InputText @bind-Value="_model.FullName" class="form-control" placeholder="e.g. Ali Hassan" />
+            <ValidationMessage For="() => _model.FullName" />
+        </div>
+        <div class="col-md-6">
+            <label class="form-label">Phone *</label>
+            <InputText @bind-Value="_model.Phone" class="form-control" placeholder="e.g. 0300-1234567" />
+            <ValidationMessage For="() => _model.Phone" />
+        </div>
+        <div class="col-md-6">
+            <label class="form-label">Email (optional)</label>
+            <InputText @bind-Value="_model.Email" class="form-control" placeholder="e.g. patient@example.com" />
+            <ValidationMessage For="() => _model.Email" />
+        </div>
+        <div class="col-md-6">
+            <label class="form-label">Date of birth</label>
+            <InputDate @bind-Value="_model.DateOfBirth" Type="InputDateType.Date" class="form-control" />
+            <ValidationMessage For="() => _model.DateOfBirth" />
+        </div>
+    </div>
+    <div class="d-flex gap-2 mt-3">
+        <button type="submit" class="btn btn-primary" disabled="@_saving">
+            @(_saving ? "Saving..." : "Save patient")
+        </button>
+        <NavLink class="btn btn-outline-secondary" href="/patients">Back to list</NavLink>
+    </div>
+</EditForm>
+
+@code {
+    private PatientFormModel _model = new();
+    private AlertModel? _alert;
+    private bool _saving;
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        _alert = null;
+
+        var result = await PatientService.AddAsync(_model);
+
+        if (result.Success)
+        {
+            // Carry the success message to the list page and navigate there.
+            UiMessages.SetSuccess(result.Message);
+            Navigation.NavigateTo("/patients");
+        }
+        else
+        {
+            _alert = AlertModel.Error(result.Message);
+            _saving = false;
+        }
+    }
+
+    private void OnInvalidSubmit()
+    {
+        _alert = AlertModel.Error("Please correct the highlighted fields and try again.");
+    }
+}

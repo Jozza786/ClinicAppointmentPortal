@@ -1,0 +1,102 @@
+@page "/"
+@inject IPatientService PatientService
+@inject IDoctorService DoctorService
+@inject IAppointmentService AppointmentService
+
+<PageTitle>Home | Clinic Appointment Portal</PageTitle>
+
+<h1>Welcome to the Clinic Appointment Portal</h1>
+<p class="lead">
+    Reception desk application for registering patients, maintaining doctor information, booking
+    appointments and viewing reports. Built with Blazor Server, EF Core (Code First), LINQ and a
+    repository / service architecture on SQL Server.
+</p>
+
+@if (_alert is not null)
+{
+    <AlertMessage Kind="_alert.Kind" Message="_alert.Message" OnDismiss="@(() => _alert = null)" />
+}
+
+<div class="d-flex flex-wrap gap-3 mb-4">
+    <div class="stat-card">
+        <div class="stat-number">@_patientCount</div>
+        <div class="stat-label">Registered patients</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-number">@_doctorCount</div>
+        <div class="stat-label">Doctors on duty</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-number">@_todayCount</div>
+        <div class="stat-label">Appointments today</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-number">@_upcomingCount</div>
+        <div class="stat-label">Upcoming (scheduled)</div>
+    </div>
+</div>
+
+<div class="row g-3">
+    <div class="col-md-3">
+        <div class="card h-100">
+            <div class="card-body">
+                <h5 class="card-title">Patients</h5>
+                <p class="card-text">Create, read, update and delete patient records. Search by name or phone.</p>
+                <NavLink class="btn btn-primary" href="/patients">Open patients</NavLink>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card h-100">
+            <div class="card-body">
+                <h5 class="card-title">Appointments</h5>
+                <p class="card-text">Book appointments with the transactional booking workflow, edit status and cancel.</p>
+                <NavLink class="btn btn-primary" href="/appointments">Open appointments</NavLink>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card h-100">
+            <div class="card-body">
+                <h5 class="card-title">Reports</h5>
+                <p class="card-text">Doctor-wise and date-wise appointments, status counts and LINQ loading demos.</p>
+                <NavLink class="btn btn-primary" href="/reports">Open reports</NavLink>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card h-100">
+            <div class="card-body">
+                <h5 class="card-title">Architecture</h5>
+                <p class="card-text">Repository / service layers, DI registration, call flow and transaction details.</p>
+                <NavLink class="btn btn-outline-primary" href="/architecture">How it works</NavLink>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private AlertModel? _alert;
+    private int _patientCount;
+    private int _doctorCount;
+    private int _todayCount;
+    private int _upcomingCount;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            // Read-only dashboard numbers -> services use AsNoTracking queries (Q4).
+            _patientCount = await PatientService.CountAsync();
+            var doctors = await DoctorService.GetAllAsync();
+            _doctorCount = doctors.Count;
+            _todayCount = await AppointmentService.CountTodayAsync();
+            _upcomingCount = await AppointmentService.CountUpcomingAsync();
+        }
+        catch (Exception ex)
+        {
+            _alert = AlertModel.Error(
+                "The database is not reachable yet. Apply the EF Core migrations (Update-Database) and restart the app. Details: " + ex.Message);
+        }
+    }
+}

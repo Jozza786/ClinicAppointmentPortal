@@ -1,0 +1,134 @@
+@page "/appointments/edit/{Id:int}"
+@inject IAppointmentService AppointmentService
+@inject UiMessageService UiMessages
+@inject NavigationManager Navigation
+
+<PageTitle>Edit appointment | Clinic Appointment Portal</PageTitle>
+
+<h1>Edit appointment</h1>
+
+@if (_loading)
+{
+    <p><em>Loading appointment...</em></p>
+}
+else if (_notFound)
+{
+    // Q3: meaningful handling of records that do not exist.
+    <div class="alert alert-warning">
+        <strong>Appointment #@Id was not found.</strong>
+        It may have been deleted by another user.
+        <div class="mt-2">
+            <NavLink class="btn btn-outline-secondary" href="/appointments">Back to appointment list</NavLink>
+        </div>
+    </div>
+}
+else
+{
+    <p class="text-muted">
+        Update operation (Q3): the appointment is loaded as a TRACKED entity; date, reason and
+        status can be updated and persisted with EF Core.
+    </p>
+
+    @if (_alert is not null)
+    {
+        <AlertMessage Kind="_alert.Kind" Message="_alert.Message" OnDismiss="@(() => _alert = null)" />
+    }
+
+    @if (_appointment is not null)
+    {
+        <div class="card p-3 mb-3">
+            <div class="row">
+                <div class="col-md-6"><strong>Patient:</strong> @_appointment.Patient.FullName (@_appointment.Patient.Phone)</div>
+                <div class="col-md-6"><strong>Doctor:</strong> @_appointment.Doctor.FullName (@_appointment.Doctor.Specialization)</div>
+            </div>
+        </div>
+
+        <EditForm Model="_model" OnValidSubmit="SaveAsync" OnInvalidSubmit="OnInvalidSubmit" class="card p-3">
+            <DataAnnotationsValidator />
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label">Appointment date and time *</label>
+                    <InputDate @bind-Value="_model.AppointmentDate" Type="InputDateType.DateTimeLocal" class="form-control" />
+                    <ValidationMessage For="() => _model.AppointmentDate" />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">Status *</label>
+                    <InputSelect @bind-Value="_model.Status" class="form-select">
+                        <option value="@AppointmentStatus.Scheduled">Scheduled</option>
+                        <option value="@AppointmentStatus.Completed">Completed</option>
+                        <option value="@AppointmentStatus.Cancelled">Cancelled</option>
+                    </InputSelect>
+                    <ValidationMessage For="() => _model.Status" />
+                </div>
+                <div class="col-md-12">
+                    <label class="form-label">Reason *</label>
+                    <InputTextArea @bind-Value="_model.Reason" rows="2" class="form-control"></InputTextArea>
+                    <ValidationMessage For="() => _model.Reason" />
+                </div>
+            </div>
+            <div class="d-flex gap-2 mt-3">
+                <button type="submit" class="btn btn-primary" disabled="@_saving">
+                    @(_saving ? "Saving..." : "Save changes")
+                </button>
+                <NavLink class="btn btn-outline-secondary" href="/appointments">Back to list</NavLink>
+            </div>
+        </EditForm>
+    }
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private Appointment? _appointment;
+    private AppointmentEditFormModel _model = new();
+    private AlertModel? _alert;
+    private bool _loading = true;
+    private bool _notFound;
+    private bool _saving;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Tracked entity with related data (eager loading of Patient and Doctor).
+        _appointment = await AppointmentService.GetByIdWithDetailsAsync(Id);
+
+        if (_appointment is null)
+        {
+            _notFound = true;
+        }
+        else
+        {
+            _model = new AppointmentEditFormModel
+            {
+                AppointmentDate = _appointment.AppointmentDate,
+                Reason = _appointment.Reason,
+                Status = _appointment.Status
+            };
+        }
+
+        _loading = false;
+    }
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        _alert = null;
+
+        var result = await AppointmentService.UpdateAsync(Id, _model);
+
+        if (result.Success)
+        {
+            UiMessages.SetSuccess(result.Message);
+            Navigation.NavigateTo("/appointments");
+        }
+        else
+        {
+            _alert = AlertModel.Error(result.Message);
+            _saving = false;
+        }
+    }
+
+    private void OnInvalidSubmit()
+    {
+        _alert = AlertModel.Error("Please correct the highlighted fields and try again.");
+    }
+}

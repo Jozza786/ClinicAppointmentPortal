@@ -1,0 +1,178 @@
+@page "/patients"
+@inject IPatientService PatientService
+@inject UiMessageService UiMessages
+
+<PageTitle>Patients | Clinic Appointment Portal</PageTitle>
+
+<h1>Patients</h1>
+<p class="text-muted">
+    Register new patients, search by name or phone number, edit contact details and delete records
+    (Q2: Create / Read, Q3: Delete with confirmation).
+</p>
+
+@if (_alert is not null)
+{
+    <AlertMessage Kind="_alert.Kind" Message="_alert.Message" OnDismiss="@(() => _alert = null)" />
+}
+
+<div class="card mb-3">
+    <div class="card-body">
+        <div class="row g-2 align-items-end">
+            <div class="col-md-6">
+                <label class="form-label mb-1">Search by name or phone (LINQ: Where + Contains)</label>
+                <input type="text" class="form-control" placeholder="e.g. Ali or 0300-1234567"
+                       value="@_searchTerm" @oninput="OnSearchInputChanged" />
+                <div class="technique-note">
+                    Live search - executed with AsNoTracking because this list is read-only (Q4).
+                </div>
+            </div>
+            <div class="col-md-auto">
+                <button class="btn btn-primary" @onclick="SearchAsync">Search</button>
+                <button class="btn btn-outline-secondary" @onclick="ShowAllAsync">Show all</button>
+            </div>
+            <div class="col-md-auto ms-auto">
+                <NavLink class="btn btn-success" href="/patients/create">+ Register patient</NavLink>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (_loading)
+{
+    <p><em>Loading patients...</em></p>
+}
+else if (_patients.Count == 0)
+{
+    <div class="alert alert-info">
+        No patients found@(string.IsNullOrWhiteSpace(_searchTerm) ? "" : $" for '{_searchTerm}'").
+        Use "Show all" or register a new patient.
+    </div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-striped table-hover align-middle">
+            <thead class="table-dark">
+                <tr>
+                    <th>Name</th>
+                    <th>Phone</th>
+                    <th>Email</th>
+                    <th>Date of birth</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var patient in _patients)
+                {
+                    <tr>
+                        <td>@patient.FullName</td>
+                        <td>@patient.Phone</td>
+                        <td>@(patient.Email ?? "-")</td>
+                        <td>@(patient.DateOfBirth?.ToString("dd MMM yyyy") ?? "-")</td>
+                        <td class="text-end">
+                            <NavLink class="btn btn-sm btn-outline-primary" href="@($"/patients/edit/{patient.PatientId}")">Edit</NavLink>
+                            <button class="btn btn-sm btn-outline-danger" @onclick="@(() => AskDelete(patient))">Delete</button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+<ConfirmDialog Show="_showDeleteDialog"
+               Title="Delete patient"
+               Message="@_deleteMessage"
+               OnConfirm="DeleteConfirmedAsync"
+               OnCancel="CancelDelete" />
+
+@code {
+    private List<Patient> _patients = new();
+    private string? _searchTerm;
+    private bool _loading = true;
+    private AlertModel? _alert;
+    private bool _showDeleteDialog;
+    private string _deleteMessage = string.Empty;
+    private Patient? _patientToDelete;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Show the success/error message carried over from Create / Edit pages.
+        var message = UiMessages.Consume();
+        if (message is not null)
+        {
+            _alert = message;
+        }
+
+        await LoadPatientsAsync();
+    }
+
+    private async Task LoadPatientsAsync()
+    {
+        try
+        {
+            _patients = await PatientService.GetAllAsync();
+        }
+        catch (Exception ex)
+        {
+            _alert = AlertModel.Error("The database is not reachable. " + ex.Message);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task OnSearchInputChanged(ChangeEventArgs e)
+    {
+        _searchTerm = e.Value?.ToString();
+        await SearchAsync();
+    }
+
+    private async Task SearchAsync()
+    {
+        try
+        {
+            _patients = await PatientService.SearchAsync(_searchTerm);
+        }
+        catch (Exception ex)
+        {
+            _alert = AlertModel.Error("The search failed. " + ex.Message);
+        }
+    }
+
+    private async Task ShowAllAsync()
+    {
+        _searchTerm = null;
+        await SearchAsync();
+    }
+
+    // Q3: deletion happens only after the confirmation dialog is accepted.
+    private void AskDelete(Patient patient)
+    {
+        _patientToDelete = patient;
+        _deleteMessage = $"Delete patient '{patient.FullName}' ({patient.Phone})? This cannot be undone.";
+        _showDeleteDialog = true;
+    }
+
+    private async Task DeleteConfirmedAsync()
+    {
+        _showDeleteDialog = false;
+
+        if (_patientToDelete is null)
+        {
+            return;
+        }
+
+        var result = await PatientService.DeleteAsync(_patientToDelete.PatientId);
+        _alert = result.Success ? AlertModel.Success(result.Message) : AlertModel.Error(result.Message);
+        _patientToDelete = null;
+        await LoadPatientsAsync();
+    }
+
+    private void CancelDelete()
+    {
+        _showDeleteDialog = false;
+        _patientToDelete = null;
+    }
+}

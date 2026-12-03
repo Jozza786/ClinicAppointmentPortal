@@ -1,0 +1,54 @@
+<div class="top-row ps-3 navbar navbar-dark">
+    <div class="container-fluid">
+        <a class="navbar-brand" href="">Clinic Portal</a>
+        <button title="Navigation menu" class="navbar-toggler" @onclick="ToggleNavMenu">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+    </div>
+</div>
+
+<div class="@NavMenuCssClass" @onclick="ToggleNavMenu">
+    <nav class="flex-column">
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
+                <span class="nav-label">Home</span>
+            </NavLink>
+        </div>
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="patients">
+                <span class="nav-label">Patients</span>
+            </NavLink>
+        </div>
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="doctors">
+                <span class="nav-label">Doctors</span>
+            </NavLink>
+        </div>
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="appointments">
+                <span class="nav-label">Appointments</span>
+            </NavLink>
+        </div>
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="reports">
+                <span class="nav-label">Reports</span>
+            </NavLink>
+        </div>
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="architecture">
+                <span class="nav-label">Architecture</span>
+            </NavLink>
+        </div>
+    </nav>
+</div>
+
+@code {
+    private bool _navMenuOpen;
+
+    private string NavMenuCssClass => _navMenuOpen ? "collapse show" : "collapse";
+
+    private void ToggleNavMenu()
+    {
+        _navMenuOpen = !_navMenuOpen;
+    }
+}
